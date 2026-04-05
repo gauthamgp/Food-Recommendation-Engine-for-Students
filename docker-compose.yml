@@ -1,0 +1,24 @@
+version: '3.8'
+
+services:
+  backend:
+    build: 
+      context: ./choicelunch
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      # Automatically pass the variables from the local .env to the container
+      - ./choicelunch/.env
+    environment:
+      # Fallbacks in case .env doesn't exist
+      - HOST=0.0.0.0
+
+  frontend:
+    build:
+      context: ./choicelunch-ui
+      dockerfile: Dockerfile
+    ports:
+      - "5173:80" # Map host 5173 to container 80
+    depends_on:
+      - backend

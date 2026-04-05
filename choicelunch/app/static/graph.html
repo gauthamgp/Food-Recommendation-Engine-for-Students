@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChoiceLunch — Knowledge Graph</title>
+
+  <!-- vis-network from CDN -->
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f7f7f8;
+      color: #1c1c1e;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      padding: .75rem 1.5rem;
+      background: #fff;
+      border-bottom: 1px solid #e5e5ea;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 700; color: #2d8a4e; }
+
+    .summary {
+      display: flex;
+      gap: 1.5rem;
+      font-size: .85rem;
+      color: #aeaeb2;
+    }
+    .summary b { color: #1c1c1e; }
+
+    .legend {
+      display: flex;
+      gap: 1rem;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: .35rem;
+      font-size: .8rem;
+    }
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ── Controls ── */
+    .controls {
+      display: flex;
+      gap: .75rem;
+      padding: .6rem 1.5rem;
+      background: #fff;
+      border-bottom: 1px solid #e5e5ea;
+      align-items: center;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .controls label { font-size: .85rem; font-weight: 500; display: flex; align-items: center; gap: .4rem; }
+    .controls input[type=range] { width: 100px; }
+    .controls input[type=search] {
+      padding: .35rem .65rem;
+      border: 1px solid #e5e5ea;
+      border-radius: 8px;
+      font-size: .85rem;
+      outline: none;
+    }
+    .controls input[type=search]:focus { border-color: #2d8a4e; }
+
+    .btn {
+      padding: .35rem .85rem;
+      border: none;
+      border-radius: 8px;
+      font-size: .82rem;
+      cursor: pointer;
+      font-weight: 500;
+      background: #e5e5ea;
+      color: #1c1c1e;
+      transition: background .15s;
+    }
+    .btn:hover { background: #d0d0d5; }
+    .btn-green { background: #2d8a4e; color: #fff; }
+    .btn-green:hover { background: #246e3e; }
+
+    .filter-chips {
+      display: flex;
+      gap: .4rem;
+      flex-wrap: wrap;
+    }
+    .chip {
+      padding: .25rem .6rem;
+      border-radius: 999px;
+      font-size: .78rem;
+      cursor: pointer;
+      border: 2px solid transparent;
+      font-weight: 500;
+      transition: opacity .15s;
+    }
+    .chip.inactive { opacity: .4; }
+
+    /* ── Main layout ── */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    #graph-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* loading overlay */
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f7f7f8;
+      z-index: 10;
+      font-size: 1rem;
+      color: #aeaeb2;
+    }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      width: 280px;
+      background: #fff;
+      border-left: 1px solid #e5e5ea;
+      padding: 1rem;
+      overflow-y: auto;
+      flex-shrink: 0;
+      font-size: .875rem;
+    }
+    #sidebar h2 { font-size: .95rem; font-weight: 700; margin-bottom: .75rem; }
+    #sidebar .empty { color: #aeaeb2; font-size: .85rem; }
+
+    .detail-type {
+      display: inline-block;
+      padding: .15rem .5rem;
+      border-radius: 999px;
+      font-size: .72rem;
+      font-weight: 600;
+      margin-bottom: .6rem;
+    }
+    .detail-row { margin-bottom: .5rem; }
+    .detail-key { font-size: .75rem; color: #aeaeb2; display: block; margin-bottom: .1rem; }
+    .detail-val { font-weight: 500; }
+
+    .conn-section { margin-top: 1rem; }
+    .conn-section h3 { font-size: .82rem; color: #aeaeb2; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: .4rem; }
+    .conn-item {
+      padding: .3rem .5rem;
+      border-radius: 6px;
+      font-size: .82rem;
+      margin-bottom: .2rem;
+      background: #f7f7f8;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .conn-relation { font-size: .72rem; color: #aeaeb2; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🍱 ChoiceLunch Knowledge Graph</h1>
+  <div class="summary" id="summary">Loading…</div>
+  <div class="legend" id="legend"></div>
+</header>
+
+<div class="controls">
+  <input type="search" id="search" placeholder="Search node…" />
+  <label>
+    Spring length
+    <input type="range" id="spring" min="50" max="400" value="150" />
+  </label>
+  <div class="filter-chips" id="filter-chips"></div>
+  <button class="btn btn-green" onclick="resetView()">Reset view</button>
+  <button class="btn" onclick="togglePhysics()">Toggle physics</button>
+</div>
+
+<div class="main">
+  <div id="graph-container">
+    <div id="loading">Building graph…</div>
+  </div>
+  <div id="sidebar">
+    <h2>Node details</h2>
+    <div class="empty" id="sidebar-content">Click any node to see details.</div>
+  </div>
+</div>
+
+<script>
+// ── Colour palette per node type ──────────────────────────────────────────
+const PALETTE = {
+  menu_item: { bg: "#e8f5ec", border: "#2d8a4e", font: "#1c1c1e" },
+  user:      { bg: "#e8f0fb", border: "#3b6fd4", font: "#1c1c1e" },
+  allergen:  { bg: "#fdf0f0", border: "#d9534f", font: "#1c1c1e" },
+  flavor:    { bg: "#fff7e6", border: "#f0a500", font: "#1c1c1e" },
+  cuisine:   { bg: "#f3eeff", border: "#7c53d4", font: "#1c1c1e" },
+  unknown:   { bg: "#f7f7f8", border: "#aeaeb2", font: "#1c1c1e" },
+};
+
+const LEGEND_LABELS = {
+  menu_item: "Menu item",
+  user:      "User / child",
+  allergen:  "Allergen",
+  flavor:    "Flavor",
+  cuisine:   "Cuisine",
+};
+
+// Edge colours
+const EDGE_COLOURS = {
+  has_cuisine:  "#7c53d4",
+  has_allergen: "#d9534f",
+  has_spice:    "#f0a500",
+  avoids:       "#d9534f",
+  prefers:      "#f0a500",
+  ordered:      "#2d8a4e",
+};
+
+let network = null;
+let allNodes = [], allEdges = [];
+let hiddenGroups = new Set();
+let physicsEnabled = true;
+
+// ── Fetch data and build graph ────────────────────────────────────────────
+async function init() {
+  const res  = await fetch("/graph/data");
+  const data = await res.json();
+
+  allNodes = data.nodes;
+  allEdges = data.edges;
+
+  // Update summary bar
+  const s = data.summary;
+  document.getElementById("summary").innerHTML =
+    `<span><b>${s.total_nodes}</b> nodes</span>` +
+    `<span><b>${s.total_edges}</b> edges</span>` +
+    Object.entries(s.nodes_by_type || {})
+      .map(([t, n]) => `<span><b>${n}</b> ${LEGEND_LABELS[t] || t}s</span>`)
+      .join("");
+
+  buildLegend(data.summary.nodes_by_type || {});
+  buildFilterChips(data.summary.nodes_by_type || {});
+  renderGraph();
+  document.getElementById("loading").style.display = "none";
+}
+
+// ── Legend ────────────────────────────────────────────────────────────────
+function buildLegend(byType) {
+  const el = document.getElementById("legend");
+  el.innerHTML = Object.entries(byType).map(([type]) => {
+    const p = PALETTE[type] || PALETTE.unknown;
+    return `<div class="legend-item">
+      <div class="legend-dot" style="background:${p.bg};border:2px solid ${p.border}"></div>
+      ${LEGEND_LABELS[type] || type}
+    </div>`;
+  }).join("");
+}
+
+// ── Filter chips ──────────────────────────────────────────────────────────
+function buildFilterChips(byType) {
+  const el = document.getElementById("filter-chips");
+  el.innerHTML = Object.entries(byType).map(([type]) => {
+    const p = PALETTE[type] || PALETTE.unknown;
+    return `<button class="chip" id="chip-${type}"
+      style="background:${p.bg};border-color:${p.border};color:${p.border}"
+      onclick="toggleGroup('${type}')">${LEGEND_LABELS[type] || type}</button>`;
+  }).join("");
+}
+
+function toggleGroup(type) {
+  if (hiddenGroups.has(type)) {
+    hiddenGroups.delete(type);
+    document.getElementById(`chip-${type}`)?.classList.remove("inactive");
+  } else {
+    hiddenGroups.add(type);
+    document.getElementById(`chip-${type}`)?.classList.add("inactive");
+  }
+  applyFilter();
+}
+
+function applyFilter() {
+  const visibleNodes = allNodes.filter(n => !hiddenGroups.has(n.group));
+  const visibleIds   = new Set(visibleNodes.map(n => n.id));
+  const visibleEdges = allEdges.filter(e => visibleIds.has(e.from) && visibleIds.has(e.to));
+  network.setData({ nodes: buildVisNodes(visibleNodes), edges: buildVisEdges(visibleEdges) });
+}
+
+// ── Build vis.js datasets ─────────────────────────────────────────────────
+function buildVisNodes(nodes) {
+  return nodes.map(n => {
+    const p = PALETTE[n.group] || PALETTE.unknown;
+    return {
+      id:    n.id,
+      label: n.label,
+      title: n.title,
+      group: n.group,
+      color: { background: p.bg, border: p.border, highlight: { background: p.bg, border: p.border } },
+      font:  { color: p.font, size: n.group === "menu_item" ? 13 : 12 },
+      shape: n.group === "user" ? "ellipse" : "box",
+      borderWidth: n.group === "menu_item" ? 2 : 1,
+      size:  n.group === "user" ? 20 : undefined,
+    };
+  });
+}
+
+function buildVisEdges(edges) {
+  return edges.map(e => ({
+    from:   e.from,
+    to:     e.to,
+    label:  e.label || "",
+    title:  e.title,
+    arrows: "to",
+    color:  { color: edgeColour(e.label), opacity: 0.7 },
+    font:   { size: 9, color: "#aeaeb2", strokeWidth: 0 },
+    width:  e.label?.startsWith("ordered") ? 2 : 1,
+    dashes: e.label?.startsWith("ordered") ? false : true,
+  }));
+}
+
+function edgeColour(label) {
+  for (const [rel, col] of Object.entries(EDGE_COLOURS)) {
+    if (label?.includes(rel)) return col;
+  }
+  return "#aeaeb2";
+}
+
+// ── Render ────────────────────────────────────────────────────────────────
+function renderGraph() {
+  const container = document.getElementById("graph-container");
+
+  const springLen = +document.getElementById("spring").value;
+
+  const options = {
+    physics: {
+      enabled: true,
+      forceAtlas2Based: {
+        gravitationalConstant: -60,
+        centralGravity: 0.005,
+        springLength: springLen,
+        springConstant: 0.04,
+        damping: 0.4,
+      },
+      solver: "forceAtlas2Based",
+      stabilization: { iterations: 200 },
+    },
+    interaction: {
+      hover: true,
+      tooltipDelay: 150,
+      navigationButtons: true,
+    },
+    layout: { improvedLayout: false },
+  };
+
+  network = new vis.Network(
+    container,
+    { nodes: buildVisNodes(allNodes), edges: buildVisEdges(allEdges) },
+    options
+  );
+
+  network.on("selectNode", params => {
+    if (params.nodes.length) showSidebar(params.nodes[0]);
+  });
+  network.on("deselectNode", () => {
+    document.getElementById("sidebar-content").innerHTML =
+      '<div class="empty">Click any node to see details.</div>';
+  });
+
+  document.getElementById("spring").addEventListener("input", () => {
+    network.setOptions({
+      physics: { forceAtlas2Based: { springLength: +document.getElementById("spring").value } }
+    });
+  });
+}
+
+// ── Sidebar node detail ───────────────────────────────────────────────────
+function showSidebar(nodeId) {
+  const node = allNodes.find(n => n.id === nodeId);
+  if (!node) return;
+
+  const p    = PALETTE[node.group] || PALETTE.unknown;
+  const outs = allEdges.filter(e => e.from === nodeId);
+  const ins  = allEdges.filter(e => e.to   === nodeId);
+
+  let html = `
+    <span class="detail-type" style="background:${p.bg};color:${p.border}">
+      ${LEGEND_LABELS[node.group] || node.group}
+    </span>
+    <div class="detail-row">
+      <span class="detail-key">ID</span>
+      <span class="detail-val">${nodeId}</span>
+    </div>
+    <div class="detail-row">
+      <span class="detail-key">Label</span>
+      <span class="detail-val">${node.label}</span>
+    </div>
+  `;
+
+  if (outs.length) {
+    html += `<div class="conn-section"><h3>Out (${outs.length})</h3>`;
+    outs.forEach(e => {
+      const target = allNodes.find(n => n.id === e.to);
+      html += `<div class="conn-item">
+        <span>${target?.label || e.to}</span>
+        <span class="conn-relation">${e.label}</span>
+      </div>`;
+    });
+    html += "</div>";
+  }
+
+  if (ins.length) {
+    html += `<div class="conn-section"><h3>In (${ins.length})</h3>`;
+    ins.forEach(e => {
+      const src = allNodes.find(n => n.id === e.from);
+      html += `<div class="conn-item">
+        <span>${src?.label || e.from}</span>
+        <span class="conn-relation">${e.label}</span>
+      </div>`;
+    });
+    html += "</div>";
+  }
+
+  document.getElementById("sidebar-content").innerHTML = html;
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────
+function resetView() { network?.fit({ animation: true }); }
+
+function togglePhysics() {
+  physicsEnabled = !physicsEnabled;
+  network?.setOptions({ physics: { enabled: physicsEnabled } });
+}
+
+// Search: highlight matching node
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("search").addEventListener("input", e => {
+    const q = e.target.value.trim().toLowerCase();
+    if (!q) { network?.unselectAll(); return; }
+    const match = allNodes.find(n => n.label.toLowerCase().includes(q));
+    if (match && network) {
+      network.selectNodes([match.id]);
+      network.focus(match.id, { scale: 1.5, animation: true });
+      showSidebar(match.id);
+    }
+  });
+});
+
+init().catch(err => {
+  document.getElementById("loading").textContent = "Failed to load graph: " + err.message;
+});
+</script>
+</body>
+</html>

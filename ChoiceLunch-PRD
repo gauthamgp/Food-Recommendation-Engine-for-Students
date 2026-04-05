@@ -1,0 +1,563 @@
+# ChoiceLunch AI-Powered Recommendation Engine
+## Product Requirements Document v2.0 (Knowledge Graph + Page Index Edition)
+
+---
+
+## Executive Summary
+
+**Project Name:** ChoiceLunch Intelligent Meal Companion (CMC)  
+**Status:** MVP Development  
+**Timeline:** 8-12 weeks  
+**Stakeholder:** ChoiceLunch (California-based school lunch delivery)  
+**Objective:** Build an agentic AI system that personalizes lunch ordering through intelligent recommendations using **knowledge graph-based retrieval** and **page indexing** — enabling semantic understanding of meal relationships without traditional vector embeddings.
+
+### The Problem We're Solving
+
+Parents and kids using ChoiceLunch face **decision fatigue** every time they order. With 20+ hot entrees and 60+ sides available daily, discovery is difficult. Current solutions use either:
+
+- **Old approach:** Manual SQL joins (no semantic understanding)
+- **Common approach:** Vector embeddings (expensive, latency-heavy, overkill for structured food data)
+
+**Our approach:** **Knowledge graphs + page indexing** (semantic understanding, deterministic, efficient, new wave of AI architecture)
+
+---
+
+## What Makes This Different: Knowledge Graph + Page Index Architecture
+
+### Why This Approach (vs. Vector Embeddings)
+
+**The Trade-off:**
+
+| Aspect | Vector Embeddings | Knowledge Graph + Page Index |
+|--------|-------------------|------------------------------|
+| **Semantic Understanding** | ✅ Implicit (learned from training) | ✅✅ Explicit (built into graph structure) |
+| **Transparency** | ❌ Black box ("why this suggestion?") | ✅ Fully auditable ("user likes X → X pairs with Y → suggest Y") |
+| **Latency** | 100-200ms (vector search) | <50ms (graph traversal + index lookup) |
+| **Infrastructure Cost** | $50-500/mo (vector DB) | $0 (PostgreSQL with graph extensions) |
+| **Hallucination Risk** | Medium (embeddings can drift) | Very low (explicit relationships) |
+| **Scalability** | Scales to millions of items | Scales to millions of relationships + instant lookups |
+| **Real-time Updates** | Requires re-embedding | Instant (add/remove nodes or edges) |
+| **Data Structure** | Unstructured (just vectors) | Structured (nodes = entities, edges = relationships) |
+
+**Why knowledge graphs win here:**
+- **Semantic but deterministic:** "Spicy curry" → graph node; "pairs well with yogurt" → explicit edge. No fuzzy matching.
+- **New wave:** Google, Amazon, LinkedIn use graphs at scale. This is the 2024+ approach for structured domains.
+- **Interview wow factor:** "While everyone talks about embeddings, we're using graph-based retrieval. Here's why it's better for food."
+
+---
+
+## Vision: Knowledge Graph-Powered Personalization
+
+### How It Works (High Level)
+
+Instead of asking "what vectors are close to this vector," we ask:
+
+1. **User preference node** → "Alice likes spicy food"
+2. **Menu item nodes** → "Gobi Manchurian", "Baby Spinach Salad", etc.
+3. **Relationship edges** → "Gobi (spicy)" —[pairs_with]→ "Yogurt (cool)"
+4. **Graph query** → "Find items that: user likes [spicy] AND [pairs_with] salad AND NOT [contains] peanuts"
+5. **Page index** → Rank results by "popularity among similar users" (fast lookup, not compute)
+
+**Result:** Semantic understanding, blazing-fast retrieval, zero hallucination risk.
+
+### Knowledge Graph Nodes (Examples)
+
+- **User nodes:** child_123 (preferences, allergies, learned tastes)
+- **Menu item nodes:** gobi_manchurian (name, ingredients, flavor profile, allergens)
+- **Ingredient nodes:** chickpea, turmeric, coconut_milk (semantic categorization)
+- **Cuisine nodes:** Indian, Asian (helps group similar items)
+- **Nutritional nodes:** high_protein, low_sugar (filtering)
+- **Cohort nodes:** similar_users_456 (collaborative groups)
+
+### Knowledge Graph Relationships (Examples)
+
+- `[user] —[has_allergy]→ [allergen]` (hard constraint)
+- `[user] —[liked_item]→ [menu_item]` (preference signal, weighted by recency)
+- `[menu_item] —[contains_ingredient]→ [ingredient]`
+- `[menu_item] —[pairs_well_with]→ [menu_item]` (co-purchase frequency)
+- `[menu_item] —[has_flavor]→ [flavor_profile]`
+- `[user] —[similar_to]→ [user]` (collaborative cohorts)
+- `[menu_item] —[belongs_to]→ [cuisine]`
+
+### Page Index Strategy
+
+Instead of computing recommendations every time, we **pre-compute and cache**:
+
+- **Popularity index:** For each user cohort, rank items by co-purchase frequency
+- **Pairing index:** For each item, store top 10 items that pair well (updated weekly)
+- **Cohort preferences:** For each cohort, store aggregated taste profile
+- **Allergen blacklist:** For each user, quick-lookup set of forbidden items
+
+**Update frequency:** Batch job every 6 hours recomputes popularity pages. Real-time edges (user orders something new) are instantly queryable.
+
+---
+
+## Core Features (MVP Phase)
+
+### 1. **User Profile & Knowledge Graph Initialization**
+
+**User Story:** As a parent, I set up my child's dietary profile, which creates a user node in the knowledge graph with initial edges.
+
+**Functionality:**
+- Sign-up form captures: name, age, school, grade
+- Preference selection creates edges: `[user] —[has_preference]→ [taste_profile]`
+- Allergen selection creates hard constraint edges: `[user] —[has_allergy]→ [allergen]`
+- Each user becomes a node in the graph with weighted incoming/outgoing edges
+
+**Why Graph:**
+- Query example: "Find all items reachable from user_123 where path avoids allergen nodes"
+- This is native to graph databases; SQL requires complex JOINs
+
+---
+
+### 2. **Cart-Triggered Recommendations (Graph Traversal)**
+
+**User Story:** When a user adds curry to cart, the system traverses the knowledge graph to find items that pair well.
+
+**Functionality:**
+- **Input:** User adds "Gobi Manchurian" to cart
+- **Graph traversal:**
+  1. Find Gobi node
+  2. Follow `—[pairs_well_with]→` edges (weighted by co-purchase frequency)
+  3. Filter out nodes connected to user's allergen nodes
+  4. Filter by cohort popularity (from page index)
+  5. Return top 3
+
+**Example traversal logic:**
+```
+Start: Gobi_Manchurian node
+→ Follow [pairs_well_with] edges
+  → Baby_Spinach_Salad (weight: 0.9, popularity_rank: 1)
+  → Mango_Lassi (weight: 0.85, popularity_rank: 2)
+  → Basmati_Rice (weight: 0.8, popularity_rank: 3)
+→ Filter: Remove if user_123 has allergy to any ingredient
+→ Rank by: weight × popularity_page × recency_decay
+→ Return: [Lassi, Salad, Rice]
+```
+
+**Why better than vectors:**
+- **Auditable:** You can trace the reasoning ("Lassi was selected because 85% of users who ordered Gobi also ordered Lassi")
+- **Real-time:** Add new edge (user just tried and liked Paneer Tikka with Lassi)? Graph is updated instantly.
+- **Safe:** Hard constraints (allergies) are hard stops, not soft weights
+
+---
+
+### 3. **Conversational AI Ordering (Graph-Aware Agent)**
+
+**User Story:** Parent says "I want something healthy and spicy," and the agent traverses the graph to find candidates.
+
+**Functionality:**
+- LangGraph agentic flow parses constraints
+- Graph queries execute naturally:
+  - "healthy" → find nodes connected to `[has_flavor] high_protein`, `[has_flavor] high_fiber`, etc.
+  - "spicy" → find nodes connected to `[has_flavor] spicy`
+  - Intersection: items reachable via both paths
+- Multi-turn memory: "Actually, no chicken" → add temporary constraint, re-traverse
+- Ordering: User can say "add the first one" → agent knows it's Gobi from the traversal result
+
+**Why Graph:**
+- Graph queries naturally express "find items with property A AND property B AND NOT property C"
+- Vector queries: embed the user's request, find nearby vectors (lossy, probabilistic)
+- Graph queries: navigate explicit relationships (lossless, deterministic)
+
+---
+
+### 4. **Learning & Preference Graph Evolution**
+
+**User Story:** After each order, the graph evolves: new edges appear, edge weights update.
+
+**Functionality:**
+- **On order:** Create edge `[user] —[ordered]→ [menu_item]` with timestamp
+- **Weekly aggregation:**
+  - Analyze co-purchase patterns
+  - Create/update `[menu_item] —[pairs_well_with]→ [menu_item]` edges with weights
+  - Update popularity pages (page index)
+  - Identify new cohorts based on graph clustering
+- **Preference learning:**
+  - Edge `[user] —[liked_item]→ [menu_item]` strengthens with each order
+  - Older edges decay (exponential smoothing happens on the edge weight)
+  - System recognizes: "This user is 90% similar to cohort_456" via graph similarity
+
+**Why Graph:**
+- Graph algorithms (centrality, clustering, path-finding) naturally identify patterns
+- "Similarity" = Jaccard similarity of neighbors in graph (not embedding distance)
+- Scales to billions of edges with fast querying
+
+---
+
+### 5. **Page Index for Speed**
+
+**Functionality:**
+- **Popularity pages:** Pre-computed ranked lists of items for each cohort
+  - Example: cohort_spicy_lovers: [Gobi (score: 95), Tikka (score: 88), Fajita (score: 82)]
+  - Updated every 6 hours via batch job
+  - Lookup: O(1), no graph traversal needed
+- **Pairing pages:** For each menu item, top 10 pairings
+  - Example: Gobi → [Yogurt (0.9), Salad (0.85), Rice (0.8), ...]
+  - Built from historical co-purchase edges
+- **User preference pages:** Cached traversal results for each user
+  - Example: user_123_liked_items: [Gobi, Tikka, Curry, ...]
+  - Refreshed on each new order, invalidated on preference change
+
+**Why pages matter:**
+- Recommendation queries often ask "what's popular for my cohort?" → answer is a pre-computed page
+- No need to traverse graph each time; pages give instant answers
+- If graph becomes large (1000s of items), pages keep latency sub-50ms
+
+---
+
+## Technical Architecture (Knowledge Graph + Page Index)
+
+### High-Level System Design
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      FRONTEND                               │
+│  ┌──────────────────────┐  ┌──────────────────────┐        │
+│  │ Streamlit UI         │  │ Web Chat Widget      │        │
+│  └──────────────────────┘  └──────────────────────┘        │
+└────────────────────┬────────────────────────────────────────┘
+                     │ HTTP/WebSocket
+┌────────────────────▼────────────────────────────────────────┐
+│               FASTAPI BACKEND (Port 8000)                   │
+│  ┌──────────────────────────────────────────────┐           │
+│  │   LangGraph Agentic Orchestrator             │           │
+│  │   (parses constraints, triggers graph ops)   │           │
+│  │                                              │           │
+│  │   ┌──────────────┐  ┌──────────────┐        │           │
+│  │   │ Constraint   │  │ Graph Query  │        │           │
+│  │   │ Parser       │  │ Builder      │        │           │
+│  │   └──────────────┘  └──────────────┘        │           │
+│  │                                              │           │
+│  │   ┌──────────────┐  ┌──────────────┐        │           │
+│  │   │ Allergy      │  │ Page Index   │        │           │
+│  │   │ Validator    │  │ Lookup       │        │           │
+│  │   └──────────────┘  └──────────────┘        │           │
+│  └──────────────────────────────────────────────┘           │
+│                      ▲                                       │
+│  ┌──────────────────┼──────────────────┐                    │
+│  │                  │                   │                    │
+│  ▼                  ▼                   ▼                    │
+│ ┌──────────────┐ ┌──────────┐ ┌──────────────┐             │
+│ │ Knowledge    │ │PostgreSQL│ │Claude API    │             │
+│ │ Graph (Neo4j │ │(user     │ │(constraint   │             │
+│ │ or similar)  │ │profiles, │ │parsing)      │             │
+│ │              │ │page idx) │ │              │             │
+│ └──────────────┘ └──────────┘ └──────────────┘             │
+└────────────────────────────────────────────────────────────┘
+                     │
+┌────────────────────▼────────────────────────────────────────┐
+│                  DATA LAYER                                 │
+│  ┌──────────────┐  ┌──────────────┐                         │
+│  │ Neo4j (Graph)   │  │ PostgreSQL  │                       │
+│  │ (relationships) │  │ (page index)│                       │
+│  └──────────────┘  └──────────────┘                         │
+└────────────────────────────────────────────────────────────┘
+```
+
+### Tech Stack Rationale
+
+| Layer | Technology | Why (Knowledge Graph Focus) |
+|-------|-----------|--------------------------|
+| **Graph DB** | Neo4j (or PostgreSQL + pgvector extension for graph) | Native graph querying, relationship traversal at scale |
+| **Page Index** | PostgreSQL | Fast lookups of pre-computed rankings, atomic updates |
+| **Agentic Framework** | LangGraph | Agent can trigger graph queries as tools |
+| **API** | FastAPI | Async, type-safe, easy to expose graph queries as endpoints |
+| **Frontend** | Streamlit (MVP) → React (Phase 2) | Rapid iteration, graph visualization-ready |
+| **LLM** | Claude 3.5 Sonnet | Constraint parsing, reasoning about graph queries |
+
+---
+
+## Knowledge Graph Data Model
+
+### Nodes (Entities)
+
+```
+User nodes:
+  - Attributes: user_id, child_name, school, grade, created_at
+  - Edges: has_allergy, has_preference, ordered, liked_item, similar_to
+
+Menu Item nodes:
+  - Attributes: item_id, name, category, cuisine, ingredients, allergens, flavor_profile, prep_time
+  - Edges: contains_ingredient, has_flavor, belongs_to_cuisine, pairs_well_with
+
+Ingredient nodes:
+  - Attributes: ingredient_id, name, category, is_allergen
+  - Edges: belongs_to_category
+
+Flavor Profile nodes:
+  - Attributes: profile_id, name, description, spice_level, sweetness
+  - Edges: associated_with_item
+
+Cohort nodes:
+  - Attributes: cohort_id, description, preference_profile, size
+  - Edges: contains_user, prefers_item
+
+Nutritional Property nodes:
+  - Attributes: property_id, name, range (high/medium/low)
+  - Edges: describes_item
+```
+
+### Relationships (Edges)
+
+```
+User → MenuItem:
+  [ordered] weight=1 (timestamp-based decay)
+  [liked_item] weight=0.5-1.0 (explicit feedback)
+  [dismissed] weight=-0.5 (negative signal)
+
+MenuItem → MenuItem:
+  [pairs_well_with] weight=0.0-1.0 (co-purchase frequency)
+  [complements] weight=0.0-1.0 (nutritional balance)
+
+User → Allergen:
+  [has_allergy] weight=∞ (immutable, hard constraint)
+
+User → Flavor:
+  [prefers] weight=0.5-1.0 (learned preference)
+
+MenuItem → Ingredient:
+  [contains] weight=1 (binary: yes/no)
+
+Cohort → User:
+  [contains] weight=similarity_score
+
+MenuItem → CuisineType:
+  [belongs_to]
+```
+
+### Page Index (Pre-computed)
+
+```
+PopularityPage:
+  - cohort_id → sorted list of (item_id, score)
+  - Updated every 6 hours
+  - Used for cold-start recommendations
+
+PairingPage:
+  - item_id → sorted list of (paired_item_id, weight)
+  - Built from co-purchase frequency
+  - Updated weekly
+
+UserPreferencePage:
+  - user_id → cached traversal result [liked_items, preferred_flavors, cohort_assignment]
+  - Invalidated on new order or preference change
+```
+
+---
+
+## How Queries Work (Examples)
+
+### Example 1: "Find items this user will like"
+
+```
+QUERY:
+  user_id = child_123
+  constraint = "healthy AND spicy"
+  
+GRAPH TRAVERSAL:
+  1. Start at user_123 node
+  2. Follow [prefers] edges → get favorite_flavors = [spicy, savory]
+  3. Find MenuItem nodes with edges [has_flavor] = spicy
+  4. Filter by nutritional edges: [high_protein] OR [high_fiber]
+  5. Exclude nodes connected to user_123 via [has_allergy] → allergen chain
+  6. Rank by:
+     - User's historical [liked_item] weight
+     - Co-purchase frequency with recent orders
+     - Cohort popularity score (from page index)
+  7. Return top 3
+
+RESULT:
+  [Gobi_Manchurian, Chicken_Tikka, Paneer_Kati_Roll]
+  
+REASONING (Auditable):
+  "Gobi ranked #1 because: you liked it before (0.85), 92% of your cohort ordered it this week (0.95), it's spicy (match), high protein (match), no peanuts (safe)."
+```
+
+### Example 2: "Something different, but not too adventurous"
+
+```
+QUERY:
+  user_id = child_456
+  constraint = "new item" AND "familiar flavor profile"
+  
+GRAPH TRAVERSAL:
+  1. Get user_456's historical [liked_item] edges → [Tikka, Fajita, Curry]
+  2. Extract shared [has_flavor] nodes → [spicy, savory, aromatic]
+  3. Find MenuItem nodes with same flavors BUT NOT in user's [ordered] history
+  4. Rank by how similar new item is to familiar items
+     (graph similarity = Jaccard of neighbors)
+  5. Return top 3 "new but familiar" items
+
+RESULT:
+  [Lamb_Tandoori, Vegetable_Biryani, Paneer_Chilli]
+  
+REASONING:
+  "All three have the same flavor profile as your favorites, but you haven't tried them yet. 87% similarity to items you love."
+```
+
+### Example 3: Multi-constraint conversation
+
+```
+USER: "I want something quick, vegetarian, and not too spicy"
+
+PARSING (LLM):
+  constraints = {
+    time: "quick",
+    diet: "vegetarian",
+    spice: "low"
+  }
+
+GRAPH TRAVERSAL:
+  1. Find MenuItems with [prep_time] < 5 min
+  2. Filter by [contains_ingredient] = vegetable (NOT meat)
+  3. Filter by [has_flavor] spice_level < 3 (low)
+  4. Apply user's allergies (hard stops)
+  5. Rank by cohort popularity + user preference
+
+RESULT:
+  [Vegetable_Fried_Rice, Paneer_Momo, Vegetable_Noodles]
+
+MULTI-TURN:
+USER: "Actually, can you add something more interesting?"
+MEMORY: constraints.spice = "medium" (override)
+RE-TRAVERSE: Graph re-executed with updated constraint
+RESULT: [Vegetable_Curry, Paneer_Tikka, Mixed_Vegetable_Stir_Fry]
+```
+
+---
+
+## Implementation Roadmap
+
+### Phase 1: MVP (Weeks 1-8)
+- **Week 1-2:** Setup Neo4j (or PostgreSQL graph extension) + Knowledge graph schema
+- **Week 3:** Populate graph with menu items, ingredients, relationships
+- **Week 4-5:** Implement graph traversal queries (constraint parsing + filtering)
+- **Week 6:** Build LangGraph agent to trigger graph operations
+- **Week 7:** Implement page index pre-computation + caching
+- **Week 8:** Streamlit UI, API endpoints, testing
+
+**Deliverables:**
+- Knowledge graph with 100+ nodes (menu items, flavors, ingredients, users)
+- Graph traversal engine (constraint → candidates → ranked results)
+- LangGraph agent orchestrating queries
+- Page index updating via batch jobs
+- Streamlit UI for signup, chat, orders
+
+### Phase 2: Learning & Scale (Weeks 9-12, Post-Interview)
+- Add intelligent edge weighting based on order history
+- Implement cohort detection via graph clustering algorithms
+- Build collaborative filtering via graph similarity
+- Add semantic enrichment (embeddings as edge attributes, not primary retrieval)
+- Monitor query latency + optimize traversals
+
+### Phase 3: Production (Post-Interview)
+- Deploy graph DB on AWS (Neo4j Aura or RDS with pgvector)
+- Real-time graph updates + consistency guarantees
+- Graph visualization dashboard (show users why they got recommendations)
+- A/B testing on recommendation quality
+
+---
+
+## Why Knowledge Graphs (For Interview)**
+
+### When Interviewer Asks: "Isn't this more complex than embeddings?"
+
+**Your answer:**
+"On the surface, yes. But consider what we're optimizing for:
+
+**With embeddings:**
+- User says 'healthy and spicy'
+- We embed the query → find nearby vectors
+- Fast, but lossy. The embedding might blur together different concepts.
+- Why did it suggest that? No idea. It's a black box.
+- Scaling to 100k items requires re-training embeddings periodically.
+
+**With knowledge graphs:**
+- User says 'healthy and spicy'
+- We query the graph: find items [has_flavor=spicy] AND [has_property=high_protein] AND NOT [contains=peanuts]
+- Transparent. You can trace the recommendation.
+- Real-time updates. User tries something new? Instantly available in the graph.
+- Scales to millions of relationships without re-training.
+- This is how Google Search, Amazon recommendations, LinkedIn work internally.
+
+At ChoiceLunch's scale (80 items → 800 items eventually), a knowledge graph is not just faster—it's the *right architecture*. We get semantic understanding with deterministic, auditable reasoning."
+
+### Key Interview Phrases
+
+- "Knowledge graph gives us **semantic understanding without embeddings**"
+- "Page indexing lets us **pre-compute popular recommendations** and serve them in microseconds"
+- "Unlike vectors, graph traversal is **fully auditable** — we can show users *why* we recommended something"
+- "This scales to **millions of relationships** without the computational cost of embeddings"
+- "We're adopting the architecture that Google and Amazon use internally, not the one that's trendy on Twitter"
+
+---
+
+## Success Metrics
+
+| Metric | Target | Why |
+|--------|--------|-----|
+| **Recommendation latency** | <100ms | Graph traversal should be fast; page index lookups <50ms |
+| **Recommendation acceptance** | >65% | Users add suggested items to cart |
+| **Cold-start coverage** | >80% | New users get good recs from cohort pages |
+| **Graph query accuracy** | 100% on allergies, 95% on preferences | Safety first; preference matching allows some error |
+| **Order diversity** | 40%+ new items per week | System encourages exploration, not repetition |
+| **Query efficiency** | 99.9% < 100ms | Page index + graph together should be sub-100ms |
+
+---
+
+## Risks & Mitigation
+
+| Risk | Impact | Mitigation |
+|------|--------|-----------|
+| **Graph becomes too complex** | MEDIUM | Start with 50 node types, expand gradually. Use graph clustering to identify irrelevant paths. |
+| **Page index becomes stale** | MEDIUM | Update every 6 hours via batch. Invalidate on user order (don't wait for batch). |
+| **Allergy edges have wrong data** | HIGH | Validate graph schema with data. Test allergies with comprehensive test suite. |
+| **Graph query latency spikes** | MEDIUM | Monitor query performance. Add caching layer (Redis) for hot traversals. |
+| **Neo4j licensing costs** | LOW | Use PostgreSQL graph extension (free) or open-source Neo4j. |
+
+---
+
+## Appendix: Graph vs. Embeddings Comparison
+
+### Scenario: "Find meals for a kid who likes spicy Indian food"
+
+**With Embeddings:**
+```
+1. Embed query: "spicy Indian"
+2. Find vectors within distance threshold
+3. Return items
+4. Hope the embedding captured "Indian + spicy" correctly
+5. If new Indian item is added, needs re-embedding
+6. Can't explain why: "spicy Indian tacos" returns (embeddings blurred concepts)
+```
+
+**With Knowledge Graph:**
+```
+1. Find MenuItems with [has_flavor] = spicy
+2. Find MenuItems with [belongs_to_cuisine] = Indian
+3. Intersect both sets
+4. Filter by user allergies (hard constraints)
+5. Rank by popularity in user cohort
+6. Return with explanation: "These are spicy Indian items popular among kids like you"
+7. Add new Indian item tomorrow? Instantly available (just add node + edges)
+```
+
+**Clear winner for structured domains like food:** Knowledge graph.
+
+---
+
+## References
+
+- **Knowledge Graphs:** https://en.wikipedia.org/wiki/Knowledge_graph
+- **Neo4j for Recommendations:** https://neo4j.com/use-cases/recommendation-engine/
+- **Page Indexing:** https://en.wikipedia.org/wiki/Web_indexing
+- **LangGraph:** https://langchain-ai.github.io/langgraph/
+- **Graph Databases:** https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-put-template.html
+
+---
+
+**Document Version:** 2.0 (Knowledge Graph Edition)  
+**Last Updated:** April 4, 2026  
+**Author:** Data Science Team  
+**Status:** Ready for Implementation
